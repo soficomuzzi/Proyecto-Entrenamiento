@@ -9,7 +9,7 @@
 * **Aplicación web desplegada (Streamlit Cloud):** https://proyecto-entrenamiento-aturitmo.streamlit.app/
   *(Nota: si la aplicación estuvo inactiva por varias horas, hacer clic en **"Yes, get this app back up!"** y aguardar ~30 segundos).*
 * **Repositorio del proyecto:** https://github.com/soficomuzzi/Proyecto-Entrenamiento
-* **Video Demo (máx. 5 min):** *(Pendiente de carga para la entrega formal)*
+* **Video Demo (máx. 5 min):** *(https://drive.google.com/file/d/1y_S7kHv-nrJOizSCCy7ZmyYln9JR_kp7/view?usp=drive_link)*
 * **Documentación del proyecto:** Ver carpeta `/docs` (Informe final y planilla de seguimiento).
 
 ---
