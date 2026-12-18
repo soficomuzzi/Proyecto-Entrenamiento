@@ -1,41 +1,35 @@
-# A TU RITMO — Generador Inteligente de Rutinas de Entrenamiento
+# A TU RITMO 💪
 
-**A TU RITMO** es una aplicación web interactiva diseñada para confeccionar y adaptar rutinas de entrenamiento físico personalizadas sin prescripción médica ni farmacológica. Combina un motor determinístico de filtrado y validación en Python con modelos de lenguaje grandes (Gemma a través de OpenRouter) para garantizar sesiones seguras, ajustadas al tiempo disponible y al equipamiento real del usuario.
-
----
-
-## Enlaces del Proyecto
-
-* **Aplicación web desplegada (Streamlit Cloud):** https://proyecto-entrenamiento-aturitmo.streamlit.app/
-  *(Nota: si la aplicación estuvo inactiva por varias horas, hacer clic en **"Yes, get this app back up!"** y aguardar ~30 segundos).*
-* **Repositorio del proyecto:** https://github.com/soficomuzzi/Proyecto-Entrenamiento
-* **Video Demo (máx. 5 min):** *(https://drive.google.com/file/d/1y_S7kHv-nrJOizSCCy7ZmyYln9JR_kp7/view?usp=drive_link)*
-* **Documentación del proyecto:** Ver carpeta `/docs` (Informe final y planilla de seguimiento).
+Asistente web de planificación y generación de rutinas de entrenamiento personalizadas, desarrollado con **Streamlit** e integrado con modelos gratuitos de IA a través de **OpenRouter**.
 
 ---
 
-## Características Principales
+## ✨ Qué hace la app
 
-* **Cuestionario adaptativo en dos etapas:** Relevamiento del perfil físico (nivel, objetivos, restricciones) y planificación dinámica para *Hoy*, *1 semana* o *4 semanas*.
-* **Control preventivo de seguridad:** Bloqueo determinístico automático ante reporte de dolor o lesiones activas antes de consultar modelos generativos.
-* **Catálogo curado de 876 ejercicios:** Basado en *Free Exercise DB* (`exercises.json`), enriquecido con validación de accesorios requeridos (`requiredAccessories`) y flexibilización progresiva.
-* **Arquitectura híbrida con validación estricta:** Generación estructurada en JSON mediante cascada de modelos gratuitos de Gemma (`temp = 0.25`) con cálculo temporal en segundos, reintentos automáticos y respaldo determinístico.
-* **Edición iterativa y exportación:** Chat contextual para ajustar la sesión en lenguaje natural, controles rápidos de series/orden y descarga de la rutina en `.json` y tarjeta visual `.png`.
-
----
-
-## Tecnologías y Métodos Utilizados
-
-* **Lenguaje y Framework Web:** Python 3, Streamlit
-* **Modelos de Lenguaje (LLM):** Cascada de modelos gratuitos de Gemma (`gemma-4-31b-it:free`, `gemma-4-26b-a4b-it:free`, `gemma-3-27b-it:free`, `openrouter/free`) vía **OpenRouter API**
-* **Dataset:** `exercises.json` (876 ejercicios extraídos y curados de *Free Exercise DB*)
-* **Despliegue y Versionado:** GitHub y Streamlit Community Cloud
+1. **Perfil personalizado**: registra nombre del usuario, nombre del asistente (por defecto *Gemma*), experiencia entrenando, equipamiento habitual (con opción excluyente de *Sin equipamiento* y detalle libre para *Máquinas* / *Otro*) y restricciones médicas.
+2. **Planificación flexible**: permite armar **una sesión para hoy**, **una semana** o **cuatro semanas**, definiendo objetivo, músculos prioritarios, días, minutos, franjas horarias, excepciones de equipamiento y ejercicios a incluir/evitar.
+3. **Entrada en lenguaje natural con IA**: en la pantalla de inicio del plan podés escribir tu pedido de hoy en tus propias palabras (ej.: *"Tengo 35 minutos, solo mancuernas y quiero hacer espalda y brazos"*) y el asistente completa la planificación automáticamente.
+4. **Filtrado inteligente de catálogo (`exercises.json`)**: selecciona ejercicios compatibles con tu equipamiento, nivel y músculos objetivo, aplicando flexibilización progresiva si hay pocos candidatos.
+5. **Generación y ajuste con IA**:
+   - Arma la rutina en castellano respetando la duración pedida dentro del rango **-5% a +3%**.
+   - Incluye **chat de ajustes** y chips rápidos (más intensa, más suave, menos descanso, sumar grupos musculares) + reemplazo individual de ejercicios.
+   - Si los modelos gratuitos no están disponibles, ofrece un **borrador manual sin IA**.
+6. **Modo "Entrenar ahora"**: checklist de series con barra de progreso, cronómetro de descanso en vivo, tarjetas con imágenes y guía paso a paso (*Cómo hacerlo*), edición rápida de series/orden y feedback post-sesión.
+7. **Exportación**: descarga del perfil en **JSON** y de cada rutina en **PNG** y **PDF**.
 
 ---
 
-## Cómo Ejecutar el Proyecto en Local
+## 🛠️ Requisitos
 
-1. **Clonar el repositorio:**
+- Python 3.9 o superior
+- `streamlit`
+- `pillow` (opcional, necesario para exportar rutinas en PNG y PDF)
+- Una API Key de [OpenRouter](https://openrouter.ai/) (solo se usan modelos `:free` / `openrouter/free`)
+
+---
+
+## 🚀 Instalación y ejecución
+
+1. **Instalá las dependencias:**
    ```bash
-   git clone [https://github.com/soficomuzzi/Proyecto-Entrenamiento.git](https://github.com/soficomuzzi/Proyecto-Entrenamiento.git)
-   cd Proyecto-Entrenamiento
+   pip install streamlit pillow

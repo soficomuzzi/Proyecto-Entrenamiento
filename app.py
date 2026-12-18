@@ -432,16 +432,13 @@ def q(key, title, kind, options=None, required=True, hint="", **extra):
 
 # Etapa 1: Perfil personalizado (nombre, nombre de IA, experiencia, equipo y restricciones).
 def preguntas():
-    p = [
+    return [
         q("nombre", "¿Cómo te llamás?", "text", required=False, hint="Opcional: lo usamos para personalizar tus rutinas."),
         q("nombre_ia", "¿Qué nombre querés darle a tu asistente?", "text", required=False, hint="Opcional: por defecto se llama Gemma."),
         q("experiencia", "¿Qué experiencia tenés entrenando?", "single", ["Nunca entrené", "Principiante", "Intermedio", "Avanzado"]),
         q("equipo", "¿Qué equipamiento tenés disponible?", "multi", EQUIPO_OPCIONES),
+        q("restricciones", "¿Tenés alguna restricción para hacer ejercicio o indicaciones profesionales que deban respetarse?", "single", ["No", "Sí", "No estoy segura/o"]),
     ]
-    if "Máquinas" in A.get("equipo", []) or "Otro" in A.get("equipo", []):
-        p.append(q("detalle_equipo", "¿Qué máquinas u otros elementos tenés?", "textarea", hint="Por ejemplo: prensa de piernas, bicicleta fija."))
-    p.append(q("restricciones", "¿Tenés alguna restricción para hacer ejercicio o indicaciones profesionales que deban respetarse?", "single", ["No", "Sí", "No estoy segura/o"]))
-    return p
 
 
 def error_de(p):
@@ -508,8 +505,6 @@ def plan_preguntas():
     ]
     if plan_val("plan_cambiar_equipo") == "Sí, cambiarlo":
         p.append(q("plan_equipo", "¿Qué equipamiento vas a usar?", "multi", EQUIPO_OPCIONES))
-        if any(x in plan_val("plan_equipo", []) for x in ("Máquinas", "Otro")):
-            p.append(q("plan_detalle_equipo", "¿Qué máquinas u otros elementos vas a usar?", "textarea"))
     if hoy:
         p += [
             q("plan_minutos_hoy", "¿Cuántos minutos tenés hoy?", "number", minimum=1),
@@ -758,9 +753,21 @@ def mostrar_planificacion():
                             plan_siguiente()
                         else:
                             act = list(plan_val(key, []))
-                            act.remove(op) if op in act else act.append(op)
+                            if key == "plan_equipo":
+                                if op == "Sin equipamiento":
+                                    act = [] if op in act else ["Sin equipamiento"]
+                                else:
+                                    if "Sin equipamiento" in act:
+                                        act.remove("Sin equipamiento")
+                                    act.remove(op) if op in act else act.append(op)
+                            else:
+                                act.remove(op) if op in act else act.append(op)
                             plan_set(key, act)
                             st.rerun()
+    if key == "plan_equipo" and any(x in plan_val("plan_equipo", []) for x in ("Máquinas", "Otro")):
+        st.session_state.setdefault("plan_widget_plan_detalle_equipo", plan_val("plan_detalle_equipo") or "")
+        st.text_input("¿Qué máquinas u otros elementos vas a usar?", key="plan_widget_plan_detalle_equipo", placeholder="Ej.: prensa de piernas, bicicleta fija...")
+        plan_set("plan_detalle_equipo", st.session_state.get("plan_widget_plan_detalle_equipo", ""))
     elif p["kind"] in ("text", "textarea", "number", "date", "date_past"):
         wk = "plan_widget_" + key
         if wk not in st.session_state:
@@ -884,9 +891,7 @@ def filtrar_catalogo(catalogo, perfil, plan, sesion, min_candidatos=5, prioridad
         if not eq:
             motivo = "El catálogo no informa equipamiento."
         elif eq in ("machine", "other"):
-            if (eq == "machine" and "Máquinas" in equipo) or (eq == "other" and "Otro" in equipo):
-                motivo = "Hay que comprobar el elemento o máquina concreta."
-            else:
+            if not ((eq == "machine" and "Máquinas" in equipo) or (eq == "other" and "Otro" in equipo)):
                 descartados["equipamiento"] += 1
                 continue
         elif eq not in disponibles:
@@ -1266,6 +1271,56 @@ def consultar_gemma(contexto, temperatura=0.25, api_key=""):
     raise RuntimeError("No se pudo obtener respuesta de los modelos gratuitos:\n- " + "\n- ".join(errores))
 
 
+def interpretar_pedido_natural(texto_usuario, api_key):
+    """Usa el LLM para extraer parámetros de una sesión desde lenguaje natural."""
+    if not api_key:
+        raise RuntimeError("Falta OPENROUTER_API_KEY en .streamlit/secrets.toml o en las variables de entorno.")
+
+    prompt = (
+        "Extraé los datos de entrenamiento desde el texto del usuario y devolvé ÚNICAMENTE JSON válido sin markdown con esta estructura exacta: "
+        '{"objetivo": "uno de: Ganar masa muscular | Ganar fuerza | Mejorar resistencia | Acondicionamiento general | Otro", '
+        '"prioridades": ["lista usando solo: Piernas, Glúteos, Espalda, Pecho, Hombros, Brazos, Abdomen, Sin preferencia / cuerpo completo"], '
+        '"minutos": 40, '
+        '"equipamiento": ["lista usando solo: Sin equipamiento, Mancuernas, Bandas, Barra y discos, Banco, Máquinas, Poleas, Pesas rusas, Otro"], '
+        '"detalle_equipamiento": "", '
+        '"energia": "Baja | Media | Alta", '
+        '"evitar": "", '
+        '"incluir": ""}. '
+        "Si el usuario no menciona un dato, usá valores por defecto razonables "
+        '(objetivo: "Acondicionamiento general", prioridades: ["Sin preferencia / cuerpo completo"], '
+        'minutos: 40, equipamiento: [], energia: "Media"). '
+        f"Texto del usuario: {texto_usuario}"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "http://localhost:8501",
+        "X-Title": "A TU RITMO",
+    }
+    for modelo in MODELOS_GEMMA:
+        datos = {
+            "model": modelo,
+            "max_tokens": 512,
+            "temperature": 0.1,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        req = Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=json.dumps(datos).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=30) as resp:
+                cuerpo = json.load(resp)
+            texto = (cuerpo.get("choices") or [{}])[0].get("message", {}).get("content", "")
+            return extraer_json_gemma(texto)
+        except Exception:
+            continue
+    raise RuntimeError("No se pudo interpretar el pedido en este momento. Probá con el cuestionario guiado.")
+
+
 def _cargar_fuente(tamano, negrita=False):
     rutas = (
         ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/System/Library/Fonts/Helvetica.ttc"]
@@ -1546,6 +1601,8 @@ def mostrar_rutina_gemma(candidatos, catalogo, plan, sesion, excluidos_ids=None)
         "molestias": plan.get("molestias"), "zona_molestias": plan.get("zona_molestias"),
         "otras_actividades": plan.get("otras_actividades"), "variedad": plan.get("variedad"),
         "incluir": plan.get("incluir"), "evitar": plan.get("evitar"),
+        "equipamiento_declarado": sesion["equipamiento"],
+        "detalle_equipamiento": sesion.get("detalle_equipamiento") or plan.get("detalle_equipamiento") or perfil["lugar"].get("detalle_equipamiento") or "",
         "feedback_sesion_anterior": ultimo_fb,
         "candidatos": serializar_candidatos(candidatos),
     }
@@ -1715,52 +1772,57 @@ def mostrar_rutina_gemma(candidatos, catalogo, plan, sesion, excluidos_ids=None)
             with cols_series[(s_num - 1) % len(cols_series)]:
                 st.checkbox(f"Serie {s_num}", key=f"serie_chk_{clave}_{fila['ID']}_{s_num}")
 
-        # Barra táctil de acciones del ejercicio: Cómo hacerlo | Descanso | -/+ Serie | Orden | Cambiar
-        col_i, col_t, col_s_menos, col_s_mas, col_up, col_dn, col_swap = st.columns([1.35, 0.9, 0.72, 0.72, 0.45, 0.45, 0.95], gap="small")
-        with col_i:
-            with st.expander("📖 Cómo hacerlo"):
-                imagenes = obtener_imagenes_ejercicio(rutas_img)
-                if imagenes:
-                    cols_img = st.columns(min(2, len(imagenes)), gap="small")
-                    etiquetas_paso = ["Posición inicial", "Ejecución"]
-                    for i_img, src_img in enumerate(imagenes[:2]):
-                        with cols_img[i_img]:
-                            try:
-                                st.image(src_img, caption=etiquetas_paso[i_img] if i_img < 2 else f"Paso {i_img + 1}", use_container_width=True)
-                            except Exception:
-                                pass
-                if fila["Instrucciones"]:
-                    for n, paso in enumerate(fila["Instrucciones"], start=1):
-                        st.markdown(f"**{n}.** {paso}")
-                else:
-                    st.write("Sin instrucciones detalladas.")
+        # Fila principal: solo lo necesario durante el entrenamiento + menú Editar
+        col_t, col_edit = st.columns([1.2, 1], gap="small")
         with col_t:
-            if st.button(f"⏱️ {fila['Descanso (s)']}s", key=f"rest_{clave}_{idx}_{fila['ID']}", help="Iniciar cronómetro de descanso", use_container_width=True):
+            if st.button(f"⏱️ Iniciar descanso ({fila['Descanso (s)']} s)", key=f"rest_{clave}_{idx}_{fila['ID']}", use_container_width=True):
                 iniciar_cronometro(fila["Descanso (s)"], f"Descanso · {fila['Ejercicio']}")
                 st.rerun()
-        with col_s_menos:
-            if st.button("➖S", key=f"sminus_{clave}_{idx}_{fila['ID']}", disabled=n_series <= 1, help="Quitar 1 serie", use_container_width=True):
-                fila["Series"] = n_series - 1
-                recalcular_tiempo_fila(fila)
-                estado["total"] = total_rutina_segundos(estado["filas"])
-                st.rerun()
-        with col_s_mas:
-            if st.button("➕S", key=f"splus_{clave}_{idx}_{fila['ID']}", disabled=n_series >= 5, help="Sumar 1 serie", use_container_width=True):
-                fila["Series"] = n_series + 1
-                recalcular_tiempo_fila(fila)
-                estado["total"] = total_rutina_segundos(estado["filas"])
-                st.rerun()
-        with col_up:
-            if st.button("⬆️", key=f"up_{clave}_{idx}_{fila['ID']}", disabled=idx == 1, help="Subir orden", use_container_width=True):
-                estado["filas"][idx - 2], estado["filas"][idx - 1] = estado["filas"][idx - 1], estado["filas"][idx - 2]
-                st.rerun()
-        with col_dn:
-            if st.button("⬇️", key=f"dn_{clave}_{idx}_{fila['ID']}", disabled=idx == total_ejercicios, help="Bajar orden", use_container_width=True):
-                estado["filas"][idx - 1], estado["filas"][idx] = estado["filas"][idx], estado["filas"][idx - 1]
-                st.rerun()
-        with col_swap:
-            if st.button("🔄 Cambiar", key=f"swap_{clave}_{idx}_{fila['ID']}", use_container_width=True):
-                actualizar(pedido=f"Reemplazá únicamente '{fila['Ejercicio']}' (id: {fila['ID']}) por otro candidato distinto manteniendo los demás y el rango de tiempo.", mensaje_usuario=f"Cambiar «{fila['Ejercicio']}»")
+        with col_edit:
+            with st.popover("⚙️ Editar", use_container_width=True):
+                st.caption("Ajustes de este ejercicio")
+                ec1, ec2 = st.columns(2, gap="small")
+                with ec1:
+                    if st.button("➖ Quitar serie", key=f"sminus_{clave}_{idx}_{fila['ID']}", disabled=n_series <= 1, use_container_width=True):
+                        fila["Series"] = n_series - 1
+                        recalcular_tiempo_fila(fila)
+                        estado["total"] = total_rutina_segundos(estado["filas"])
+                        st.rerun()
+                with ec2:
+                    if st.button("➕ Sumar serie", key=f"splus_{clave}_{idx}_{fila['ID']}", disabled=n_series >= 5, use_container_width=True):
+                        fila["Series"] = n_series + 1
+                        recalcular_tiempo_fila(fila)
+                        estado["total"] = total_rutina_segundos(estado["filas"])
+                        st.rerun()
+                ec3, ec4 = st.columns(2, gap="small")
+                with ec3:
+                    if st.button("⬆️ Subir", key=f"up_{clave}_{idx}_{fila['ID']}", disabled=idx == 1, use_container_width=True):
+                        estado["filas"][idx - 2], estado["filas"][idx - 1] = estado["filas"][idx - 1], estado["filas"][idx - 2]
+                        st.rerun()
+                with ec4:
+                    if st.button("⬇️ Bajar", key=f"dn_{clave}_{idx}_{fila['ID']}", disabled=idx == total_ejercicios, use_container_width=True):
+                        estado["filas"][idx - 1], estado["filas"][idx] = estado["filas"][idx], estado["filas"][idx - 1]
+                        st.rerun()
+                if st.button("🔄 Reemplazar ejercicio", key=f"swap_{clave}_{idx}_{fila['ID']}", use_container_width=True):
+                    actualizar(pedido=f"Reemplazá únicamente '{fila['Ejercicio']}' (id: {fila['ID']}) por otro candidato distinto manteniendo los demás y el rango de tiempo.", mensaje_usuario=f"Cambiar «{fila['Ejercicio']}»")
+
+        # Cómo hacerlo a todo el ancho de la tarjeta
+        with st.expander("📖 Cómo hacerlo"):
+            imagenes = obtener_imagenes_ejercicio(rutas_img)
+            if imagenes:
+                cols_img = st.columns(min(2, len(imagenes)), gap="medium")
+                etiquetas_paso = ["Posición inicial", "Ejecución"]
+                for i_img, src_img in enumerate(imagenes[:2]):
+                    with cols_img[i_img]:
+                        try:
+                            st.image(src_img, caption=etiquetas_paso[i_img] if i_img < 2 else f"Paso {i_img + 1}", use_container_width=True)
+                        except Exception:
+                            pass
+            if fila["Instrucciones"]:
+                for n, paso in enumerate(fila["Instrucciones"], start=1):
+                    st.markdown(f"**{n}.** {paso}")
+            else:
+                st.write("Sin instrucciones detalladas.")
 
     # Cierre y feedback post-sesión
     st.markdown(
@@ -1942,6 +2004,10 @@ def mostrar_catalogo():
         with qe2:
             nuevos_min = st.number_input("Minutos de esta sesión", min_value=10, max_value=180, value=int(sesion["minutos"]), step=5, key=f"qe_min_{idx_sel}")
             nuevo_eq = st.multiselect("Equipamiento disponible", EQUIPO_OPCIONES, default=[e for e in sesion["equipamiento"] if e in EQUIPO_OPCIONES] or ["Sin equipamiento"], key=f"qe_eq_{idx_sel}")
+            if any(x in nuevo_eq for x in ("Máquinas", "Otro")):
+                nuevo_det_eq = st.text_input("Detalle de máquinas u otros", value=sesion.get("detalle_equipamiento", ""), key=f"qe_det_eq_{idx_sel}")
+            else:
+                nuevo_det_eq = ""
         if st.button("✅ Aplicar cambios y regenerar sesión", key=f"qe_apply_{idx_sel}", type="primary", use_container_width=True):
             if not nuevos_musc:
                 st.error("Elegí al menos un grupo muscular o Sin preferencia.")
@@ -1951,6 +2017,7 @@ def mostrar_catalogo():
                 plan["objetivo"] = nuevo_obj
                 sesion["minutos"] = int(nuevos_min)
                 sesion["equipamiento"] = list(nuevo_eq)
+                sesion["detalle_equipamiento"] = nuevo_det_eq.strip()
                 sesion["prioridades_dia"] = list(nuevos_musc)
                 sesion["etiqueta_enfoque"] = "Cuerpo completo" if "Sin preferencia / cuerpo completo" in nuevos_musc else ", ".join(nuevos_musc)
                 st.session_state["auto_generar_sesion"] = True
@@ -2008,6 +2075,52 @@ elif st.session_state["perfil_finalizado"]:
         else:
             iniciar_plan()
             st.rerun()
+    with st.expander(f"💬 O describí tu sesión de hoy en tus palabras (con {nombre_ia()})"):
+        pedido_libre = st.text_area(
+            "Contame qué querés entrenar hoy",
+            placeholder="Ej.: Tengo 35 minutos, solo mancuernas y quiero hacer espalda y brazos. Energía media, sin saltos.",
+            key="pedido_libre_hoy",
+            height=90,
+        )
+        if st.button("✨ Armar plan desde mi texto", key="btn_pedido_libre", use_container_width=True):
+            if not pedido_libre.strip():
+                st.warning("Escribí qué necesitás entrenar para continuar.")
+            elif st.session_state["perfil"]["actividad"]["restricciones"] != "No":
+                st.warning("Este prototipo no genera automáticamente rutinas adaptadas a restricciones médicas.")
+            else:
+                with st.spinner(f"{nombre_ia()} está entendiendo tu pedido..."):
+                    try:
+                        parsed = interpretar_pedido_natural(pedido_libre.strip(), obtener_api_key())
+                        st.session_state["periodo_elegido"] = "Una sesión para hoy"
+                        iniciar_plan()
+                        if parsed.get("objetivo") in OBJ:
+                            plan_set("plan_objetivo", parsed["objetivo"])
+                        if parsed.get("prioridades"):
+                            prios = [m for m in parsed["prioridades"] if m in MUSCULOS_OPCIONES]
+                            if prios:
+                                plan_set("plan_prioridades", prios)
+                        if parsed.get("equipamiento"):
+                            eqs = [e for e in parsed["equipamiento"] if e in EQUIPO_OPCIONES]
+                            if eqs:
+                                plan_set("plan_cambiar_equipo", "Sí, cambiarlo")
+                                plan_set("plan_equipo", eqs)
+                                plan_set("plan_detalle_equipo", str(parsed.get("detalle_equipamiento") or ""))
+                        mins = int(parsed.get("minutos") or 40)
+                        plan_set("plan_minutos_hoy", max(10, min(180, mins)))
+                        plan_set("plan_energia", parsed.get("energia") if parsed.get("energia") in ("Baja", "Media", "Alta") else "Media")
+                        plan_set("plan_molestias", "No")
+                        plan_set("plan_sin_reciente", "No entrené recientemente")
+                        plan_set("plan_evitar", str(parsed.get("evitar") or ""))
+                        plan_set("plan_incluir", str(parsed.get("incluir") or ""))
+                        plan_obj, errs = construir_planificacion()
+                        if errs:
+                            st.session_state["error_plan"] = " ".join(errs)
+                            st.rerun()
+                        st.session_state["planificacion"] = plan_obj
+                        st.session_state["etapa_plan"] = 6
+                        st.rerun()
+                    except Exception as err:
+                        st.error(str(err))
     st.download_button("Descargar mi perfil (JSON)", json.dumps(st.session_state["perfil"], ensure_ascii=False, indent=2), file_name="mi_perfil_atu_ritmo.json", mime="application/json")
 else:
     lista = preguntas()
@@ -2039,9 +2152,21 @@ else:
                             siguiente()
                         else:
                             act = list(A.get(key, []))
-                            act.remove(op) if op in act else act.append(op)
+                            if key == "equipo":
+                                if op == "Sin equipamiento":
+                                    act = [] if op in act else ["Sin equipamiento"]
+                                else:
+                                    if "Sin equipamiento" in act:
+                                        act.remove("Sin equipamiento")
+                                    act.remove(op) if op in act else act.append(op)
+                            else:
+                                act.remove(op) if op in act else act.append(op)
                             A[key] = act
                             st.rerun()
+    if key == "equipo" and any(x in A.get("equipo", []) for x in ("Máquinas", "Otro")):
+        st.session_state.setdefault("widget_detalle_equipo", A.get("detalle_equipo") or "")
+        st.text_input("¿Qué máquinas u otros elementos tenés?", key="widget_detalle_equipo", placeholder="Ej.: prensa de piernas, bicicleta fija, rueda abdominal...")
+        A["detalle_equipo"] = st.session_state.get("widget_detalle_equipo", "")
     elif p["kind"] in ("text", "textarea"):
         wk = "widget_" + key
         st.session_state.setdefault(wk, A.get(key) or "")
